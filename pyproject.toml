@@ -1,0 +1,13 @@
+[project]
+name = "order-reconciliation-engine"
+version = "1.0.0"
+description = "Reference implementation: idempotent order ingestion, ERP sync with retries/DLQ, and reconciliation."
+requires-python = ">=3.11"
+readme = "README.md"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# No .pytest_cache in the working tree; any warning fails the suite.
+addopts = "-p no:cacheprovider --strict-markers"
+filterwarnings = ["error"]
