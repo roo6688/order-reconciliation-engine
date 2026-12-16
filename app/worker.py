@@ -80,6 +80,11 @@ def build_erp_request(order: OrderRecord) -> ERPOrderRequest:
     )
 
 
+def _payment_terms(order: OrderRecord) -> tuple[str, str | None, int]:
+    """The fields a payment verification vouches for."""
+    return order.financial_status, order.payment_reference, order.total_cents
+
+
 def _describe(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
@@ -172,12 +177,22 @@ class OrderWorker:
                     repo.record_error(conn, order_id, "payment verification failed", self._clock())
                 logger.warning("order %s failed payment verification", order_id)
                 return order.state
-            order = self._transition(
-                order_id,
-                OrderState.PAYMENT_VERIFIED,
-                expected=OrderState.RECEIVED,
-                reason=f"payment {order.payment_reference} verified for {order.total_cents}c",
-            )
+            with self.db.transaction() as conn:
+                # The provider call ran outside any transaction, so a newer webhook may have
+                # changed the order meanwhile. Only advance if we verified what is stored now;
+                # otherwise the newer event has scheduled its own processing run.
+                current = repo.require_order(conn, order_id)
+                if _payment_terms(current) != _payment_terms(order):
+                    logger.info("order %s changed during payment verification; yielding", order_id)
+                    return current.state
+                order = repo.transition(
+                    conn,
+                    order_id,
+                    OrderState.PAYMENT_VERIFIED,
+                    reason=f"payment {order.payment_reference} verified for {order.total_cents}c",
+                    now=self._clock(),
+                    expected=OrderState.RECEIVED,
+                )
 
         if order.state in (OrderState.PAYMENT_VERIFIED, OrderState.FAILED_RETRYING):
             return self._sync_with_retries(order)
@@ -204,7 +219,7 @@ class OrderWorker:
             except ERPPermanentError as exc:
                 self._dead_letter(order.order_id, "permanent", exc, attempts, request)
                 return OrderState.DEAD_LETTER
-            except Exception as exc:  # noqa: BLE001 - unknown errors are treated as transient
+            except Exception as exc:  # unknown errors are treated as transient (see README)
                 retries_used = attempts - 1
                 if retries_used >= self.policy.max_retries:
                     self._dead_letter(order.order_id, "transient", exc, attempts, request)

@@ -43,8 +43,12 @@ def ingest_order_event(
     * Known key or event id, same payload -> ``duplicate=True``; nothing is written.
     * Known key or event id, different payload -> :class:`IdempotencyConflictError`.
     * New order -> inserted in ``RECEIVED``.
-    * New event for an order still in ``RECEIVED`` -> fields refreshed (e.g. pending -> paid).
+    * New event for an order still in ``RECEIVED`` -> fields refreshed (e.g. pending -> paid),
+      unless it is an out-of-order ``pending`` event arriving after ``paid``.
     * New event for an order already past ``RECEIVED`` -> acknowledged, order untouched.
+
+    Processing is only scheduled when this event actually changed the order, so a stale
+    or no-op event never re-triggers payment verification.
     """
     fingerprint = request_fingerprint(event)
     now = clock()
@@ -56,14 +60,17 @@ def ingest_order_event(
                     f"Idempotency key {idempotency_key!r} / event {event.event_id!r} "
                     "was already used with a different payload"
                 )
-            order = repo.require_order(conn, prior.order_id)
-            return IngestResult(order=order, duplicate=True, should_process=False)
+            existing = repo.require_order(conn, prior.order_id)
+            return IngestResult(order=existing, duplicate=True, should_process=False)
 
-        order = repo.get_order(conn, event.order_id)
-        if order is None:
+        applied = True
+        current = repo.get_order(conn, event.order_id)
+        if current is None:
             order = repo.insert_order(conn, event, now)
-        elif order.state is OrderState.RECEIVED:
+        elif current.state is OrderState.RECEIVED and not _is_payment_regression(current, event):
             order = repo.apply_event_to_received_order(conn, event, now)
+        else:
+            order, applied = current, False
 
         repo.insert_idempotency_record(
             conn,
@@ -74,5 +81,12 @@ def ingest_order_event(
             now=now,
         )
 
-    should_process = order.state is OrderState.RECEIVED and order.financial_status == "paid"
+    should_process = (
+        applied and order.state is OrderState.RECEIVED and order.financial_status == "paid"
+    )
     return IngestResult(order=order, duplicate=False, should_process=should_process)
+
+
+def _is_payment_regression(order: OrderRecord, event: OrderWebhook) -> bool:
+    """True for a late ``pending`` event after ``paid`` (providers don't guarantee order)."""
+    return order.financial_status == "paid" and event.financial_status == "pending"

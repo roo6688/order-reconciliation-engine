@@ -135,10 +135,10 @@ class Reconciler:
         requeued: list[str] = []
         if auto_requeue:
             for anomaly in anomalies:
-                if anomaly.type is AnomalyType.MISSING_IN_ERP and anomaly.requeue_safe:
-                    if self._requeue(anomaly, dispatch):
-                        anomaly.requeued = True
-                        requeued.append(anomaly.order_id)
+                eligible = anomaly.type is AnomalyType.MISSING_IN_ERP and anomaly.requeue_safe
+                if eligible and self._requeue(anomaly, dispatch):
+                    anomaly.requeued = True
+                    requeued.append(anomaly.order_id)
 
         counts = {kind: 0 for kind in AnomalyType}
         for anomaly in anomalies:

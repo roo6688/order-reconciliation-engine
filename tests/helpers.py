@@ -63,9 +63,7 @@ def seed_order(container: Container, state: OrderState, **overrides: Any) -> str
     Simulates a process that crashed part-way through the pipeline.
     """
     event = OrderWebhook.model_validate(make_event(**overrides))
-    ingest_order_event(
-        container.db, event, idempotency_key=event.event_id, clock=container.clock
-    )
+    ingest_order_event(container.db, event, idempotency_key=event.event_id, clock=container.clock)
     with container.db.transaction() as conn:
         for target in _PATH_TO[state]:
             repo.transition(conn, event.order_id, target, reason="seed", now=container.clock())

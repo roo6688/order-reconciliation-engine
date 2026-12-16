@@ -5,10 +5,13 @@ from fastapi.testclient import TestClient
 
 from app import repository as repo
 from app.container import Container
+from app.ingestion import ingest_order_event
 from app.mock_erp import ERPRecord, Fault, MockERP
+from app.mock_payments import MockPaymentGateway
+from app.models import OrderWebhook
 from app.state_machine import InvalidStateTransitionError, OrderState
 from app.worker import RetryPolicy
-from tests.helpers import BASE_DELAY, get_state, make_event, seed_order
+from tests.helpers import BASE_DELAY, make_event, seed_order
 
 
 def _audit_states(container: Container, order_id: str) -> list[str]:
@@ -138,16 +141,13 @@ def test_dead_letter_orders_are_frozen(container: Container, erp: MockERP) -> No
     assert container.worker.process_order(order_id) is OrderState.DEAD_LETTER
     assert erp.create_calls == calls_before
     # ... and code cannot move it without an explicit manual reset.
-    with pytest.raises(InvalidStateTransitionError):
-        with container.db.transaction() as conn:
-            repo.transition(
-                conn, order_id, OrderState.SYNCING_ERP, reason="sneaky", now=container.clock()
-            )
+    with pytest.raises(InvalidStateTransitionError), container.db.transaction() as conn:
+        repo.transition(
+            conn, order_id, OrderState.SYNCING_ERP, reason="sneaky", now=container.clock()
+        )
 
 
-def test_order_already_syncing_elsewhere_is_left_alone(
-    container: Container, erp: MockERP
-) -> None:
+def test_order_already_syncing_elsewhere_is_left_alone(container: Container, erp: MockERP) -> None:
     order_id = seed_order(container, OrderState.SYNCING_ERP)
     assert container.worker.process_order(order_id) is OrderState.SYNCING_ERP
     assert erp.create_calls == 0
@@ -192,7 +192,29 @@ def test_retry_policy_caps_delay_and_supports_jitter() -> None:
         policy.delay_for(0)
 
 
-def test_order_state_is_observable_after_each_step(container: Container) -> None:
+def test_order_changed_during_payment_verification_is_not_advanced(
+    container: Container,
+    erp: MockERP,
+    payments: MockPaymentGateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A newer webhook lands while the provider call is in flight: never advance on stale terms."""
     order_id = seed_order(container, OrderState.RECEIVED)
-    container.worker.process_order(order_id)
-    assert get_state(container, order_id) is OrderState.SYNCED
+    real_verify = payments.verify_payment
+
+    def verify_while_order_changes(reference: str | None, amount_cents: int) -> bool:
+        newer = OrderWebhook.model_validate(make_event(event_id="evt-amended", total_cents=9999))
+        result = ingest_order_event(
+            container.db, newer, idempotency_key="evt-amended", clock=container.clock
+        )
+        assert result.should_process  # the newer event schedules its own run
+        return real_verify(reference, amount_cents)
+
+    monkeypatch.setattr(payments, "verify_payment", verify_while_order_changes)
+    assert container.worker.process_order(order_id) is OrderState.RECEIVED
+    assert erp.create_calls == 0
+
+    monkeypatch.setattr(payments, "verify_payment", real_verify)
+    assert container.worker.process_order(order_id) is OrderState.SYNCED
+    assert payments.calls == [("pi_ord-1001", 4598), ("pi_ord-1001", 9999)]
+    assert erp.get_order(order_id).total_cents == 9999

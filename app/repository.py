@@ -148,9 +148,7 @@ def insert_order(conn: sqlite3.Connection, event: OrderWebhook, now: datetime) -
             ts,
         ),
     )
-    insert_audit(
-        conn, event.order_id, None, OrderState.RECEIVED, f"webhook {event.event_id}", now
-    )
+    insert_audit(conn, event.order_id, None, OrderState.RECEIVED, f"webhook {event.event_id}", now)
     return require_order(conn, event.order_id)
 
 
@@ -216,7 +214,7 @@ def transition(
     }
     assignments = ", ".join(f"{name} = ?" for name in columns)
     cur = conn.execute(
-        f"UPDATE orders SET {assignments} WHERE order_id = ? AND state = ?",  # noqa: S608
+        f"UPDATE orders SET {assignments} WHERE order_id = ? AND state = ?",
         (*columns.values(), order_id, order.state.value),
     )
     if cur.rowcount != 1:  # defensive CAS; unreachable under BEGIN IMMEDIATE

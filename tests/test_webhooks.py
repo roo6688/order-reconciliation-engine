@@ -20,7 +20,7 @@ from tests.helpers import make_event
 
 def _count(container: Container, table: str) -> int:
     with container.db.connection() as conn:
-        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608
+        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
 
 def test_new_order_is_accepted_and_synced(client: TestClient, erp: MockERP) -> None:
@@ -66,9 +66,7 @@ def test_duplicate_delivery_returns_200_without_side_effects(
     assert _count(container, "audit_logs") == 4
 
 
-def test_retry_without_header_is_deduplicated_by_event_id(
-    client: TestClient, erp: MockERP
-) -> None:
+def test_retry_without_header_is_deduplicated_by_event_id(client: TestClient, erp: MockERP) -> None:
     client.post("/webhooks/orders", json=make_event(), headers={"X-Idempotency-Key": "key-a"})
     retry = client.post("/webhooks/orders", json=make_event())
 
@@ -133,9 +131,32 @@ def test_late_event_for_synced_order_is_acknowledged_but_inert(
     assert erp.create_calls == 1
 
 
-def test_declined_payment_keeps_order_received(
-    client: TestClient, erp: MockERP
+def test_out_of_order_pending_event_does_not_downgrade_paid_order(
+    container: Container,
 ) -> None:
+    """Providers don't guarantee ordering: a late "pending" must not undo "paid"."""
+    paid = OrderWebhook.model_validate(make_event(event_id="evt-paid"))
+    stale = OrderWebhook.model_validate(
+        make_event(event_id="evt-created", financial_status="pending", payment_reference=None)
+    )
+    ingest_order_event(container.db, paid, idempotency_key="evt-paid", clock=container.clock)
+    result = ingest_order_event(
+        container.db, stale, idempotency_key="evt-created", clock=container.clock
+    )
+
+    assert result.duplicate is False
+    assert result.should_process is False
+    assert result.order.financial_status == "paid"
+    assert result.order.payment_reference == "pi_ord-1001"
+
+
+def test_unknown_payload_fields_are_tolerated(client: TestClient) -> None:
+    payload = make_event(source_name="web")
+    payload["line_items"][0] |= {"title": "Black tee", "variant_id": 42}
+    assert client.post("/webhooks/orders", json=payload).status_code == 202
+
+
+def test_declined_payment_keeps_order_received(client: TestClient, erp: MockERP) -> None:
     client.post("/webhooks/orders", json=make_event(payment_reference="pi_declined"))
 
     order = client.get("/orders/ord-1001").json()

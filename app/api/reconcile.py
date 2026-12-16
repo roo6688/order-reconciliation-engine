@@ -27,7 +27,5 @@ def reconcile(
     return container.reconciler.run(
         auto_requeue=request.auto_requeue,
         stuck_threshold=threshold,
-        dispatch=lambda order_id: background.add_task(
-            container.worker.process_order, order_id
-        ),
+        dispatch=lambda order_id: background.add_task(container.worker.process_order, order_id),
     )

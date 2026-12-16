@@ -27,9 +27,7 @@ def test_clean_run_reports_no_anomalies(container: Container) -> None:
     assert set(report.anomaly_counts.values()) == {0}
 
 
-def test_missing_in_erp_is_detected_and_safely_requeued(
-    container: Container, erp: MockERP
-) -> None:
+def test_missing_in_erp_is_detected_and_safely_requeued(container: Container, erp: MockERP) -> None:
     order_id = _synced(container)
     erp.delete_order(order_id)  # silent drift on the ERP side
 
@@ -137,9 +135,7 @@ def test_unpaid_orders_are_ignored(container: Container, clock: FakeClock) -> No
     assert report.anomalies == []
 
 
-def test_reconcile_endpoint_returns_structured_report(
-    client: TestClient, erp: MockERP
-) -> None:
+def test_reconcile_endpoint_returns_structured_report(client: TestClient, erp: MockERP) -> None:
     client.post("/webhooks/orders", json=make_event(order_id="ord-1"))
     client.post("/webhooks/orders", json=make_event(order_id="ord-2"))
     erp.delete_order("ord-1")

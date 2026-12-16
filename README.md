@@ -1,5 +1,7 @@
 # order-reconciliation-engine
 
+[![CI](https://github.com/roo6688/order-reconciliation-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/roo6688/order-reconciliation-engine/actions/workflows/ci.yml)
+
 > Sanitized reference implementation demonstrating event-driven order synchronization, idempotency, and automated reconciliation patterns.
 
 A small, zero-infrastructure FastAPI service that moves orders from a storefront
@@ -43,7 +45,7 @@ app/
     ├── webhooks.py   POST /webhooks/orders
     ├── orders.py     GET /orders/{id}, /orders/{id}/audit, POST /orders/{id}/reset, GET /dead-letters
     └── reconcile.py  POST /reconcile
-tests/                80 tests, < 1 s, no real sleeps
+tests/                82 tests, < 1 s, no real sleeps
 ```
 
 ### Order lifecycle
@@ -134,6 +136,14 @@ payment verification and ERP pushes cannot run twice. If a key comes back with a
 different payload (compared by SHA-256 of the validated body), the API returns `409`
 instead of guessing which version is correct.
 
+Providers also don't guarantee delivery order. A late `pending` event that arrives after
+`paid` is recorded but never downgrades the order. A new event only schedules
+processing if it actually changed the order. And because the payment check runs outside
+any transaction, the worker re-reads the order before marking it `PAYMENT_VERIFIED`. If
+a newer webhook changed the amount or payment reference in the meantime, the worker
+stops and lets that newer event's own processing run verify the new terms. An order is
+never advanced on a payment check for the wrong amount.
+
 **Why retrying is safe:** the dedupe check and the write are serialized by SQLite's
 write lock (and an in-process lock), so concurrent deliveries can't both win. This is
 tested with 16 concurrent deliveries spread over 4 separate connections to one database
@@ -204,6 +214,9 @@ pip install -r requirements.txt
 pytest -v
 ```
 
+CI runs the same suite on Python 3.11–3.14, plus `ruff check`, `ruff format --check` and
+`mypy app`.
+
 The suite runs in well under 2 seconds. Backoff sleeps are injected (recorded, never
 slept), the clock is a controllable fake, and each test gets a fresh in-memory database.
 pytest is configured with `-p no:cacheprovider` and `filterwarnings = error`, so it
@@ -252,3 +265,7 @@ This repo is deliberately minimal. Moving it to production would mean:
   per anomaly type.
 - **Real clients.** Replace the mocks with real HTTP clients behind the same `ERPClient`
   and `PaymentGateway` protocols, with timeouts and circuit breakers.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

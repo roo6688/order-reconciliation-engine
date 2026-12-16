@@ -19,7 +19,8 @@ Quantity = Annotated[StrictInt, Field(gt=0)]
 class LineItem(BaseModel):
     """A single order line as sent by the storefront."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    # Like the order payload, tolerate fields we don't use (title, variant_id, ...).
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     sku: str = Field(min_length=1, max_length=64)
     quantity: Quantity

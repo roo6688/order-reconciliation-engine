@@ -59,7 +59,9 @@ def reset_dead_letter(
 
 
 @router.get("/dead-letters", response_model=list[DeadLetterView])
-def list_dead_letters(container: ContainerDep, include_resolved: bool = False) -> list[DeadLetterView]:
+def list_dead_letters(
+    container: ContainerDep, include_resolved: bool = False
+) -> list[DeadLetterView]:
     """Dead-lettered orders awaiting operator attention."""
     with container.db.connection() as conn:
         return repo.list_dead_letters(conn, unresolved_only=not include_resolved)

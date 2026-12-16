@@ -35,7 +35,7 @@ def test_every_state_has_an_entry_in_the_transition_map() -> None:
 
 
 def test_terminal_states() -> None:
-    assert TERMINAL_STATES == {S.SYNCED, S.DEAD_LETTER}
+    assert {S.SYNCED, S.DEAD_LETTER} == TERMINAL_STATES
 
 
 @pytest.mark.parametrize(("current", "target"), list(itertools.product(OrderState, OrderState)))
@@ -68,9 +68,8 @@ def test_repository_transition_enforces_map_and_writes_nothing_on_failure(
     container: Container,
 ) -> None:
     order_id = seed_order(container, S.RECEIVED)
-    with pytest.raises(InvalidStateTransitionError):
-        with container.db.transaction() as conn:
-            repo.transition(conn, order_id, S.SYNCED, reason="skip", now=container.clock())
+    with pytest.raises(InvalidStateTransitionError), container.db.transaction() as conn:
+        repo.transition(conn, order_id, S.SYNCED, reason="skip", now=container.clock())
 
     with container.db.connection() as conn:
         assert repo.require_order(conn, order_id).state is S.RECEIVED
@@ -95,13 +94,12 @@ def test_repository_transition_writes_audit_row(container: Container) -> None:
 
 def test_compare_and_set_rejects_stale_expectation(container: Container) -> None:
     order_id = seed_order(container, S.PAYMENT_VERIFIED)
-    with pytest.raises(repo.StaleStateError):
-        with container.db.transaction() as conn:
-            repo.transition(
-                conn,
-                order_id,
-                S.PAYMENT_VERIFIED,
-                reason="x",
-                now=container.clock(),
-                expected=S.RECEIVED,
-            )
+    with pytest.raises(repo.StaleStateError), container.db.transaction() as conn:
+        repo.transition(
+            conn,
+            order_id,
+            S.PAYMENT_VERIFIED,
+            reason="x",
+            now=container.clock(),
+            expected=S.RECEIVED,
+        )

@@ -80,9 +80,7 @@ class InvalidStateTransitionError(Exception):
         super().__init__(f"Illegal order state transition {current} -> {target}{hint}")
 
 
-def can_transition(
-    current: OrderState, target: OrderState, *, manual_reset: bool = False
-) -> bool:
+def can_transition(current: OrderState, target: OrderState, *, manual_reset: bool = False) -> bool:
     """Return whether ``current -> target`` is legal."""
     if target in ALLOWED_TRANSITIONS[current]:
         return True
