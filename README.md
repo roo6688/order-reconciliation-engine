@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/roo6688/order-reconciliation-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/roo6688/order-reconciliation-engine/actions/workflows/ci.yml)
 
-> Sanitized reference implementation demonstrating event-driven order synchronization, idempotency, and automated reconciliation patterns.
+> Reference implementation demonstrating event-driven order synchronization, idempotency, and automated reconciliation patterns.
 
 A small, zero-infrastructure FastAPI service that moves orders from a storefront
 (simulated Shopify/Stripe) into an ERP/fulfillment system, and keeps the two in agreement

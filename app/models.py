@@ -28,7 +28,7 @@ class LineItem(BaseModel):
 
 
 class OrderWebhook(BaseModel):
-    """Inbound storefront order event (Shopify/Stripe-style, sanitized)."""
+    """Inbound storefront order event (Shopify/Stripe-style)."""
 
     # Storefronts add fields over time; unknown keys must not break ingestion.
     model_config = ConfigDict(extra="ignore")
